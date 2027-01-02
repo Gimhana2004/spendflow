@@ -1,9 +1,13 @@
-// 1. CORS Middleware helper (Frontend eken requests allow karanna)
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*", // Passse mekata oyaage pages.dev URL eka witharak danna
+  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
+
+const VALID_CATEGORIES = new Set([
+  "food", "transport", "shopping", "bills",
+  "education", "entertainment", "health", "other",
+]);
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -15,91 +19,94 @@ function jsonResponse(data, status = 200) {
   });
 }
 
+function normalizePaymentSource(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const v = String(value).toLowerCase().trim();
+  if (v === "cash" || v === "hand") return "cash";
+  if (v === "bank" || v === "card" || v === "debit" || v === "transfer") return "bank";
+  return null;
+}
+
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
 
-    // 2. Preflight OPTIONS request handle karanna (CORS walata oni)
+    // 1. CORS Preflight
     if (method === "OPTIONS") {
       return new Response(null, { headers: corsHeaders });
     }
 
     try {
-      // 3. Health Check Endpoint
+      // 2. Health check
       if (path === "/api/health" && method === "GET") {
         return jsonResponse({ status: "ok", message: "SpendFlow API is live!" });
       }
 
-      // 4. GET /api/expenses — D1 database eken okkoma transactions ganna
+      // 3. GET /api/expenses — ඔක්කොම transactions ගන්න
       if (path === "/api/expenses" && method === "GET") {
-        const category = url.searchParams.get("category");
-        const from = url.searchParams.get("from");
-        const to = url.searchParams.get("to");
+        const { results } = await env.DB.prepare(
+          `SELECT id, title, amount, category_id AS category, date, payment_source AS paymentSource
+           FROM transactions
+           ORDER BY date DESC, id DESC`
+        ).all();
 
-        // Parameterized Query (SQL Injection protection!)
-        let query = "SELECT id, title, category, amount, date, sample FROM transactions WHERE 1=1";
-        const params = [];
-
-        if (category && category !== "all") {
-          query += " AND category = ?";
-          params.push(category);
-        }
-        if (from) {
-          query += " AND date >= ?";
-          params.push(from);
-        }
-        if (to) {
-          query += " AND date <= ?";
-          params.push(to);
-        }
-
-        query += " ORDER BY date DESC, id DESC";
-
-        const { results } = await env.DB.prepare(query).bind(...params).all();
-        return jsonResponse({ expenses: results });
+        return jsonResponse({ expenses: results || [] });
       }
 
-      // 5. POST /api/expenses — Aluth wiyadamak save karanna (Input Validation ekka)
+      // 4. POST /api/expenses — අලුත් transaction එකක් add කරන්න
       if (path === "/api/expenses" && method === "POST") {
         const body = await request.json();
-        const { title, category = "other", amount, date } = body;
+        const title = String(body.title || "").trim();
+        const amount = Number(body.amount);
+        const rawCategory = String(body.category || "other").toLowerCase();
+        const category = VALID_CATEGORIES.has(rawCategory) ? rawCategory : "other";
+        const date = String(body.date || "");
+        const paymentSource = normalizePaymentSource(body.paymentSource ?? body.payment_source);
 
-        // Backend Input Validation
-        if (!title || typeof title !== "string" || title.trim().length === 0) {
-          return jsonResponse({ error: "Invalid title" }, 400);
+        if (!title) {
+          return jsonResponse({ error: "title is required" }, 400);
         }
-        if (typeof amount !== "number" || amount <= 0) {
-          return jsonResponse({ error: "Amount must be a positive number" }, 400);
+        if (!Number.isFinite(amount) || amount <= 0) {
+          return jsonResponse({ error: "amount must be a positive number" }, 400);
         }
-        if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-          return jsonResponse({ error: "Date must be YYYY-MM-DD" }, 400);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          return jsonResponse({ error: "date must be in YYYY-MM-DD format" }, 400);
         }
 
-        const id = `t-${crypto.randomUUID()}`;
+        const id = body.id ? String(body.id) : `tx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
         await env.DB.prepare(
-          "INSERT INTO transactions (id, title, category, amount, date, source) VALUES (?, ?, ?, ?, ?, 'manual')"
+          `INSERT INTO transactions (id, title, amount, category_id, date, payment_source)
+           VALUES (?, ?, ?, ?, ?, ?)`
         )
-          .bind(id, title.trim(), category.toLowerCase(), amount, date)
+          .bind(id, title, amount, category, date, paymentSource)
           .run();
 
-        return jsonResponse({ success: true, id }, 201);
+        return jsonResponse(
+          { expense: { id, title, amount, category, date, paymentSource } },
+          201
+        );
       }
 
-      // 6. DELETE /api/expenses/:id — Transaction ekak delete karanna
-      if (path.startsWith("/api/expenses/") && method === "DELETE") {
-        const id = path.split("/").pop();
-        if (!id) return jsonResponse({ error: "Missing ID" }, 400);
+      // 5. DELETE /api/expenses/:id — transaction එකක් delete කරන්න
+      const deleteMatch = path.match(/^\/api\/expenses\/([^/]+)$/);
+      if (deleteMatch && method === "DELETE") {
+        const id = decodeURIComponent(deleteMatch[1]);
+        const result = await env.DB.prepare(`DELETE FROM transactions WHERE id = ?`)
+          .bind(id)
+          .run();
 
-        await env.DB.prepare("DELETE FROM transactions WHERE id = ?").bind(id).run();
-        return jsonResponse({ success: true, deletedId: id });
+        if (!result.meta || result.meta.changes === 0) {
+          return jsonResponse({ error: "Expense not found" }, 404);
+        }
+        return jsonResponse({ deleted: true, id });
       }
 
-      return jsonResponse({ error: "Route not found" }, 404);
+      return jsonResponse({ error: "Not Found" }, 404);
     } catch (err) {
-      // Global Error Handling Middleware wage
-      return jsonResponse({ error: "Server error", details: err.message }, 500);
+      return jsonResponse({ error: err.message || "Internal Server Error" }, 500);
     }
   },
 };
