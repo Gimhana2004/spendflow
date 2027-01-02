@@ -1,0 +1,67 @@
+/* Tailwind v4 for shadcn/ui + 21st.dev components.
+   Preflight (Tailwind's global reset) is intentionally NOT imported, so SpendFlow's own styles stay untouched. */
+@layer reset, theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+
+@custom-variant dark (&:is([data-theme="dark"] *));
+
+/* shadcn tokens mapped onto SpendFlow's own theme variables (they follow the light/dark toggle) */
+:root {
+  --background: var(--bg);
+  --foreground: var(--fg);
+  --card: var(--modal);
+  --card-foreground: var(--fg);
+  --popover: var(--modal);
+  --popover-foreground: var(--fg);
+  --primary: var(--acc);
+  --primary-foreground: #04130c;
+  --secondary: var(--hov);
+  --secondary-foreground: var(--fg);
+  --muted: var(--track);
+  --muted-foreground: var(--mut);
+  --accent: var(--hov);
+  --accent-foreground: var(--fg);
+  --destructive: var(--danger);
+  --border: var(--bd);
+  --input: var(--bd);
+  --ring: var(--acc);
+  --radius: 0.875rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* Minimal reset (lowest priority layer) so shadcn/21st.dev controls don't show browser-default borders/backgrounds.
+   SpendFlow's own styles live in the "base" layer above this one and override it. */
+@layer reset {
+  *, ::before, ::after { border: 0 solid; }
+  button, input, select, optgroup, textarea, ::file-selector-button {
+    font: inherit; letter-spacing: inherit; color: inherit; border-radius: 0; background-color: transparent; opacity: 1;
+  }
+  button, [role="button"] { cursor: pointer; }
+  button:where(:not(.nb)), [type="button"], [type="submit"] { padding: 0; }
+}
